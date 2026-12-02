@@ -48,9 +48,13 @@ function calcularCpaTarget(
 export async function codigosSinFicha(organizationId: string): Promise<string[]> {
   const [campanas, productos] = await Promise.all([
     db.campaign.findMany({ where: { adAccount: { organizationId } }, select: { name: true } }),
-    db.product.findMany({ where: { organizationId }, select: { code: true, codigosAnteriores: true } }),
+    db.product.findMany({ where: { organizationId }, select: { code: true, codigosAnteriores: true, sku: true } }),
   ]);
-  const conocidos = new Set(productos.flatMap((p) => [p.code, ...p.codigosAnteriores]));
+  // El SKU cuenta como código conocido: sin esto, una campaña «172740/…» creaba
+  // una ficha nueva aunque ya existiera la del SKU 172740 (ver matchProduct).
+  const conocidos = new Set(
+    productos.flatMap((p) => [p.code, ...p.codigosAnteriores, ...(p.sku ? [p.sku.trim()] : [])]),
+  );
   const nuevos = new Set<string>();
   for (const c of campanas) {
     const ref = parseCampaignRef(c.name);

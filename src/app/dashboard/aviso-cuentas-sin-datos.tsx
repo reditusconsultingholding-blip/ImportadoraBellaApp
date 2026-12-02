@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { pasosParaCuentaSinCompras, pasosParaReconectar } from "@/lib/pasos-reconectar";
+import { abrirAsistente, type CasoCuenta } from "@/lib/asistente-arreglos";
 
 /**
  * El aviso de que UNA cuenta publicitaria dejó de entregar datos, o entrega
@@ -66,6 +67,33 @@ export default function AvisoCuentasSinDatos({
   const router = useRouter();
   const sinDatos = cuentas.filter((c) => c.callada);
   const sinCompras = cuentas.filter((c) => c.ciega);
+
+  // El asistente se abre solo UNA vez por cuenta y por día, a quien puede
+  // arreglarla: el aviso rojo se lee de pasada, el cuadro no.
+  const primera = sinDatos[0];
+  useEffect(() => {
+    if (!primera || !puedeMarcar) return;
+    const clave = `asistente-arreglo:visto:${primera.id}:${new Date().toISOString().slice(0, 10)}`;
+    try {
+      if (localStorage.getItem(clave)) return;
+    } catch {
+      return;
+    }
+    // Espera a que no haya otra ventana encima (el arranque del día, el
+    // recorrido): abierto debajo de esas, nadie lo ve y ya quedaría «visto».
+    const t = setInterval(() => {
+      if (document.querySelector('[role="dialog"]')) return;
+      clearInterval(t);
+      try {
+        localStorage.setItem(clave, "1");
+      } catch {
+        /* sin almacenamiento: saldría de nuevo, mejor de más que de menos */
+      }
+      abrirAsistente(casoDe(primera), { automatico: true });
+    }, 1500);
+    return () => clearInterval(t);
+  }, [primera, puedeMarcar]);
+
   if (sinDatos.length === 0 && sinCompras.length === 0) return null;
 
   return (
@@ -92,6 +120,17 @@ export default function AvisoCuentasSinDatos({
       ))}
     </div>
   );
+}
+
+export function casoDe(c: CuentaAvisada): CasoCuenta {
+  return {
+    tipo: "cuenta",
+    id: c.id,
+    nombre: c.nombre.trim(),
+    platform: c.platform,
+    externalId: c.externalId,
+    ultimoDia: c.ultimoDia ? enPalabras(c.ultimoDia) : null,
+  };
 }
 
 /**
@@ -216,6 +255,15 @@ export function TarjetaCuenta({
         )}
       </p>
 
+      {grave && (
+        <button
+          type="button"
+          onClick={() => abrirAsistente(casoDe(cuenta))}
+          className="mt-2 mr-3 rounded-lg bg-critical px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90"
+        >
+          Arreglarlo conmigo, paso a paso
+        </button>
+      )}
       <button
         type="button"
         onClick={() => setAbierto((v) => !v)}

@@ -53,7 +53,14 @@ function plano(s: string): string {
 
 export function matchProduct(
   campaignName: string,
-  products: { id: string; code: string; name: string; codigosAnteriores?: string[]; aliasCampanas?: string[] }[]
+  products: {
+    id: string;
+    code: string;
+    name: string;
+    codigosAnteriores?: string[];
+    aliasCampanas?: string[];
+    sku?: string | null;
+  }[]
 ) {
   // Un producto responde a su código actual y a los que usó antes: las
   // campañas viejas siguen llamándose con el código anterior y tienen que
@@ -64,6 +71,12 @@ export function matchProduct(
   if (ref) {
     const porCodigo = products.find((p) => codigosDe(p).includes(ref.code));
     if (porCodigo) return porCodigo.id;
+    // El número de la campaña suele ser el SKU de Dropi («172740/KIT PUFFY
+    // PAINT/…»). Si ya hay una ficha con ese SKU, es esa: el 27-nov el reloj
+    // creó «KIT PUFFY PAINT» aparte de «172740 - KIT DE PINTURA PUFFY» y las
+    // ventas quedaron en una ficha y la pauta en la otra («sin pauta»).
+    const porSku = products.find((p) => p.sku && p.sku.trim() === ref.code);
+    if (porSku) return porSku.id;
   }
 
   const haystack = campaignName.toUpperCase();
@@ -147,7 +160,7 @@ export async function syncWindsorConnector(
   }
   const products = await db.product.findMany({
     where: { organizationId },
-    select: { id: true, code: true, name: true, codigosAnteriores: true, aliasCampanas: true },
+    select: { id: true, code: true, name: true, codigosAnteriores: true, aliasCampanas: true, sku: true },
   });
 
   // Las campañas y los lotes que ya existen se leen de una vez al principio.
@@ -377,7 +390,7 @@ export async function relinkCampaignsToProducts(organizationId: string) {
   const [products, campaigns] = await Promise.all([
     db.product.findMany({
       where: { organizationId },
-      select: { id: true, code: true, name: true, codigosAnteriores: true, aliasCampanas: true },
+      select: { id: true, code: true, name: true, codigosAnteriores: true, aliasCampanas: true, sku: true },
     }),
     db.campaign.findMany({
       where: { adAccount: { organizationId } },

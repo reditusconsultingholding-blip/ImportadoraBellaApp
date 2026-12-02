@@ -5,6 +5,7 @@ import type { ShopifyVsAds, FilaProductoCuadre } from "@/lib/shopify-vs-ads";
 import type { Cuadre, EstadoCuadre } from "@/lib/shopify-vs-ads-calculo";
 import { DIFERENCIA_ACEPTABLE } from "@/lib/shopify-vs-ads-calculo";
 import EditorEtiquetas from "./etiquetas";
+import { abrirAsistente } from "@/lib/asistente-arreglos";
 
 // Shopify contra Meta y TikTok.
 //
@@ -39,9 +40,28 @@ const TONO: Record<Exclude<EstadoCuadre, null>, string> = {
   mal: "bg-critical-bg text-critical",
 };
 
-function Factor({ c }: { c: Cuadre }) {
-  if (c.estado == null)
+function Factor({ c, producto }: { c: Cuadre; producto?: FilaProductoCuadre }) {
+  if (c.estado == null) {
+    // En la fila de un producto, «sin pauta» abre el asistente: Emilia, 1-dic,
+    // «hay productos que aparecen como si no tuvieran pauta cuando sí la
+    // tienen». Casi siempre es una campaña sin enlazar, y se enlaza desde ahí.
+    if (producto?.productId && c.shopify > 0 && c.gasto <= 0) {
+      const productId = producto.productId;
+      return (
+        <button
+          type="button"
+          onClick={() =>
+            abrirAsistente({ tipo: "producto", productId, nombre: producto.nombre, sku: producto.sku })
+          }
+          title="¿Sí tiene pauta? Busquemos su campaña"
+          className="rounded-md border border-dashed border-border px-1.5 py-0.5 text-muted hover:border-accent hover:text-accent"
+        >
+          sin pauta ›
+        </button>
+      );
+    }
     return <span className="text-muted">{c.shopify > 0 && c.gasto <= 0 ? "sin pauta" : "—"}</span>;
+  }
   return (
     <span
       className={`inline-block rounded-md px-1.5 py-0.5 font-semibold tabular-nums ${TONO[c.estado]}`}
@@ -266,7 +286,7 @@ export default function CuadreShopifyAds({
                         {conSigno(p.diferencia)} <span className="text-[11px] text-muted">{pct(p.porcentaje)}</span>
                       </td>
                       <td className={td}>
-                        <Factor c={p} />
+                        <Factor c={p} producto={p} />
                       </td>
                       <td className={td}>{dinero(p.gasto)}</td>
                       <td className={`${td} text-muted`}>{p.cpaPlataforma == null ? "—" : dinero2(p.cpaPlataforma)}</td>

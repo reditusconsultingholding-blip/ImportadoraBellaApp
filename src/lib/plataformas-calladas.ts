@@ -45,14 +45,32 @@ export type PlataformaCallada = {
   gastoDiario: number | null;
 };
 
+/**
+ * El error del conector que en realidad es el aviso de UNA cuenta.
+ *
+ * Cuando una cuenta se calla, el reloj deja el conector en rojo con el texto
+ * «1 cuenta dejó de entregar datos…» (scheduler.ts → avisoDeCuentasCalladas).
+ * La sincronización sí anduvo: las demás cuentas entregaron. El 1-dic eso
+ * pintó «Meta no está cargando datos» arriba del panel por CP5 Bellav, que
+ * gastaba $25 por día, mientras las otras catorce cuentas de Meta entraban
+ * bien — Emilia veía Windsor conectado y el panel le decía que no. Esa cuenta
+ * ya tiene su propio aviso y su asistente; acá solo va la plataforma entera.
+ */
+export function esAvisoDeUnaCuenta(error: string | null | undefined) {
+  return error != null && /^\d+ cuentas? (dej|gasta)/.test(error.trim());
+}
+
 export async function plataformasCalladas(organizationId: string): Promise<PlataformaCallada[]> {
   const estados = await db.syncState.findMany({
     where: { organizationId, fuente: { in: Object.keys(CONECTOR) } },
-    select: { fuente: true, okAt: true, errorAt: true },
+    select: { fuente: true, okAt: true, errorAt: true, error: true },
   });
 
   const caidas = estados.filter(
-    (e) => e.errorAt != null && (e.okAt == null || e.errorAt > e.okAt)
+    (e) =>
+      e.errorAt != null &&
+      (e.okAt == null || e.errorAt > e.okAt) &&
+      !esAvisoDeUnaCuenta(e.error),
   );
   if (caidas.length === 0) return [];
 
