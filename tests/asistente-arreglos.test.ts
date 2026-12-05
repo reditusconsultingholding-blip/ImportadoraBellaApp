@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { esAvisoDeUnaCuenta } from "../src/lib/plataformas-calladas";
 import { matchProduct } from "../src/lib/integrations/windsor-sync";
+import { codigosDeSku } from "../src/lib/product-code";
 
 // 1-dic: una sola cuenta callada (CP5 Bellav, $25/día) pintaba «Meta no está
 // cargando datos» arriba del panel mientras las otras catorce entraban bien.
@@ -32,4 +33,18 @@ test("el número de la campaña enlaza con el SKU de Dropi", () => {
   assert.equal(matchProduct("172740/KIT PUFFY PAINT/ CBO/TEST/ 27.11.26", productos), "puffy");
   // El código de la ficha sigue ganándole al SKU.
   assert.equal(matchProduct("196681/CREMA ANTICASPA/ABO/14-10", productos), "otro");
+});
+
+// 4-dic: el catálogo cambió el SKU a «172740-NINO» (el de la variante) y la
+// ficha repetida volvió a nacer.
+test("el SKU de variante de Dropi sigue respondiendo a su número", () => {
+  const productos = [
+    { id: "puffy", code: "172740-KIT-DE-PINTURA-PU", name: "172740 - KIT DE PINTURA PUFFY", sku: "172740-NINO" },
+    { id: "faja", code: "156951", name: "FAJA LIPO 360", sku: "-6" },
+  ];
+  assert.equal(matchProduct("172740/KIT PUFFY PAINT/ CBO/TEST/ 27.11.26", productos), "puffy");
+  assert.deepEqual(codigosDeSku("172740-NINO"), ["172740-NINO", "172740"]);
+  assert.deepEqual(codigosDeSku("-6"), ["-6"]);
+  assert.deepEqual(codigosDeSku("Body_Compre_colom123456-0"), ["Body_Compre_colom123456-0"]);
+  assert.deepEqual(codigosDeSku(null), []);
 });

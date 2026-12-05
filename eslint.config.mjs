@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Scripts de diagnóstico locales: no son parte de la app.
+    "scratchpad/**",
   ]),
 ]);
 

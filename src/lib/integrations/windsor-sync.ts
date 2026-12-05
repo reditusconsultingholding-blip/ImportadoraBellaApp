@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { fetchWindsorRows, type WindsorConnector, type WindsorRow } from "./windsor";
 import type { Platform } from "@/generated/prisma/client";
-import { normalizar, parseCampaignRef } from "@/lib/product-code";
+import { codigosDeSku, normalizar, parseCampaignRef } from "@/lib/product-code";
 import { filasDeMetaDirecto } from "./meta-directo";
 
 /**
@@ -75,7 +75,8 @@ export function matchProduct(
     // PAINT/…»). Si ya hay una ficha con ese SKU, es esa: el 27-nov el reloj
     // creó «KIT PUFFY PAINT» aparte de «172740 - KIT DE PINTURA PUFFY» y las
     // ventas quedaron en una ficha y la pauta en la otra («sin pauta»).
-    const porSku = products.find((p) => p.sku && p.sku.trim() === ref.code);
+    // También con el SKU de variante: «172740-NINO» responde a «172740».
+    const porSku = products.find((p) => codigosDeSku(p.sku).includes(ref.code));
     if (porSku) return porSku.id;
   }
 

@@ -45,6 +45,24 @@ function tipoDesde(texto: string): string | null {
   return "ESCALADO";
 }
 
+/**
+ * Los códigos de campaña a los que responde un SKU.
+ *
+ * El SKU viene de la primera variante en Shopify y en Dropi las variantes
+ * llevan el número del producto y un sufijo: «172740-NINO». Las campañas, en
+ * cambio, usan solo el número («172740/KIT PUFFY PAINT/…»). El 4-dic el
+ * catálogo cambió el SKU del Puffy de «172740» a «172740-NINO», el SKU dejó de
+ * coincidir y el reloj volvió a crear la ficha repetida «KIT PUFFY PAINT».
+ * Por eso el número base cuenta también, pero solo si es un número de verdad
+ * (cuatro cifras o más): «Body_Compre_colom123456-0» o «-6» no son de Dropi.
+ */
+export function codigosDeSku(sku: string | null | undefined): string[] {
+  const s = sku?.trim();
+  if (!s) return [];
+  const base = /^(\d{4,})-/.exec(s)?.[1];
+  return base ? [s, base] : [s];
+}
+
 /** Saca código, lote y nombre de producto del nombre de una campaña. */
 export function parseCampaignRef(campaignName: string): CampaignRef | null {
   const parts = campaignName

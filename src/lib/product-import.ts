@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { fetchProductCatalog } from "@/lib/integrations/shopify";
-import { parseCampaignRef, nombreCanonico, buscarEnCatalogo } from "@/lib/product-code";
+import { parseCampaignRef, nombreCanonico, buscarEnCatalogo, codigosDeSku } from "@/lib/product-code";
 
 // Crea la ficha de producto de todo lo que se está pauteando, sacándola de los
 // nombres de campaña (ver product-code.ts) y completándola con el precio y el
@@ -53,7 +53,7 @@ export async function codigosSinFicha(organizationId: string): Promise<string[]>
   // El SKU cuenta como código conocido: sin esto, una campaña «172740/…» creaba
   // una ficha nueva aunque ya existiera la del SKU 172740 (ver matchProduct).
   const conocidos = new Set(
-    productos.flatMap((p) => [p.code, ...p.codigosAnteriores, ...(p.sku ? [p.sku.trim()] : [])]),
+    productos.flatMap((p) => [p.code, ...p.codigosAnteriores, ...codigosDeSku(p.sku)]),
   );
   const nuevos = new Set<string>();
   for (const c of campanas) {

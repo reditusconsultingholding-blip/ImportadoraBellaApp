@@ -54,3 +54,6 @@ restaurar-respaldo.mts
 restaurar-reportes.mts
 rellenar-huecos.mts
 auditoria.mts
+
+# Scripts y archivos de diagnóstico locales (incluye cookies de sesión de prueba)
+scratchpad/
