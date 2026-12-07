@@ -119,7 +119,14 @@ export default function CuadreShopifyAds({
       {/* --------------------------- Lo grande --------------------------- */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
         {[
-          { label: "Pedidos en Shopify", valor: entero(t.shopify), nota: "lo que llegó de verdad" },
+          {
+            label: "Pedidos en Shopify",
+            valor: entero(t.shopify),
+            nota:
+              datos.avisos.fueraDeProducto > 0
+                ? `lo que llegó de verdad · ${entero(datos.avisos.fueraDeProducto)} de testeo o complementos`
+                : "lo que llegó de verdad",
+          },
           {
             label: "Dicen las plataformas",
             valor: entero(t.plataforma),

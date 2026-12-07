@@ -39,6 +39,12 @@ const VENTANA_DIAS = 10;
 const GASTO_MINIMO_7D = 50;
 
 /**
+ * Por debajo de este gasto diario, una cuenta que entregó su último día en
+ * cero y después calló se lee como apagada, no como caída (ver decidirCallada).
+ */
+const GASTO_DIARIO_RELEVANTE = 30;
+
+/**
  * La regla, sola y sin base de datos para poder probarla.
  *
  * Las dos condiciones son necesarias. Sin la del gasto, las cuentas apagadas
@@ -62,9 +68,24 @@ export function decidirCallada(
   diasSinDatos: number | null,
   diasSinGastar: number | null,
   yaEstabaCallada = false,
+  gastoDiarioPrevio: number | null = null,
 ) {
   if (diasSinDatos === null) return false;
   if (diasSinDatos <= 1) return false; // volvieron los datos: la alarma se cierra
+  // DEJÓ DE GASTAR, NO DE CONECTAR (7-dic). CP5 Bellav Corp gastó $33 y $16,
+  // el 5-dic entregó su día en $0 y desde ahí nada: Windsor no manda filas de
+  // una cuenta que no gasta. Su último dato en cero prueba que la conexión
+  // estaba viva cuando se apagó. Emilia la reconectó y el aviso siguió, porque
+  // no había nada que reconectar. Solo se exime a las cuentas chicas: si una
+  // que venía gastando fuerte cae a cero y calla, sí vale mirarla.
+  if (
+    diasSinGastar !== null &&
+    diasSinGastar > diasSinDatos &&
+    gastoDiarioPrevio !== null &&
+    gastoDiarioPrevio < GASTO_DIARIO_RELEVANTE
+  ) {
+    return false;
+  }
   if (yaEstabaCallada) return true;
   if (diasSinGastar === null) return false;
   return diasSinGastar <= VENTANA_DIAS;
@@ -217,10 +238,10 @@ export async function estadoDeLasCuentas(
 
     // La alarma que ya estaba abierta en la base no se vuelve a juzgar por la
     // ventana de diez días: solo la cierran los datos o una persona.
-    const caida = decidirCallada(diasSinDatos, diasSinGastar, f.callada_desde != null);
+    const previo = Number(f.gasto_previo ?? 0);
+    const caida = decidirCallada(diasSinDatos, diasSinGastar, f.callada_desde != null, previo / 7);
     const gasto7d = Number(f.gasto_7d ?? 0);
     const compras7d = Number(f.compras_7d ?? 0);
-    const previo = Number(f.gasto_previo ?? 0);
 
     // Los dos silencios son declaraciones de una persona, y se guardan tal
     // cual. Lo que decide si todavía valen es `anotarSaludDeCuentas`, que los
@@ -278,7 +299,10 @@ export async function anotarSaludDeCuentas(estados: EstadoDeCuenta[]) {
   // Volvieron los datos: se borra la anotación y también el «está apagada a
   // propósito», que ya no describe nada.
   const volvieron = estados.filter(
-    (e) => e.diasSinDatos != null && e.diasSinDatos <= 1 && (e.anotada || e.apagadaAdrede),
+    (e) =>
+      (e.diasSinDatos != null && e.diasSinDatos <= 1 && (e.anotada || e.apagadaAdrede)) ||
+      // Anotada como caída, pero la regla ya la lee como apagada (dejó de gastar).
+      (e.anotada && !e.caida && e.diasSinDatos != null),
   );
   for (const e of volvieron) {
     await db.adAccount.update({

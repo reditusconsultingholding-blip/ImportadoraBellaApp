@@ -534,6 +534,65 @@ async function controlDelPeriodoSinMemoria(
     };
   });
 
+  // PEDIDOS DE SHOPIFY DE UN DÍA SIN CORTE (7-dic). El corte existe cuando el
+  // producto tuvo pauta o pedidos en la planilla; un producto que vendió en la
+  // tienda sin pauta y con otro nombre en la planilla no tenía fila, y sus
+  // pedidos de Shopify desaparecían del total. Noviembre perdía 115 —112 de
+  // Medicube Mascarilla— y Resultados decía 11.446 contra 11.561 del cuadre.
+  // Entran como fila sin gasto ni pedidos de planilla: no tocan el CPA ni la
+  // utilidad, solo dejan de esconder los pedidos.
+  if (deShopify) {
+    const conCorte = new Set(cortes.map((c) => `${iso(c.fecha)}|${c.productId}`));
+    const faltan = [...shopifyDe].filter(([k, n]) => {
+      const pid = k.split("|")[1];
+      return pid && n > 0 && !conCorte.has(k) && (!filtro || filtro.includes(pid));
+    });
+    if (faltan.length > 0) {
+      const ids = [...new Set(faltan.map(([k]) => k.split("|")[1]))];
+      const info = new Map(
+        (
+          await db.product.findMany({
+            where: { id: { in: ids } },
+            select: { id: true, name: true, code: true, cpaTarget: true, economiaDe: true },
+          })
+        ).map((p) => [p.id, p]),
+      );
+      for (const [k, n] of faltan) {
+        const [fecha, pid] = k.split("|");
+        const p = info.get(pid);
+        if (!p) continue;
+        const d = new Date(`${fecha}T00:00:00.000Z`);
+        const e = economias.get(claveMes(d))?.get(pid);
+        filas.push({
+          fecha,
+          hora,
+          productId: pid,
+          producto: p.name,
+          codigo: p.code,
+          pedidos: 0,
+          pedidosPlataforma: 0,
+          pedidosShopify: n,
+          cpa: 0,
+          cpaShopify: null,
+          cpaObjetivo: objetivoAMostrar(
+            { id: pid, cpaTarget: p.cpaTarget, economiaDe: p.economiaDe },
+            objetivos.get(claveMes(d)) ?? new Map(),
+          ),
+          gasto: 0,
+          efectividad: 0,
+          pedidosEfectivos: 0,
+          gastosOperativos: 0,
+          precioProm: e ? economiaDeFila(0, e).precioProm : 0,
+          ingresos: 0,
+          gastosAdm: 0,
+          utilidad: 0,
+          economiaDelMes: Boolean(e?.delMes),
+          origenEconomia: e?.origen ?? "ficha",
+        });
+      }
+    }
+  }
+
   // Lo sin asignar: gasto que se pagó y pedidos que existieron, sin producto
   // del que sacar precio ni costo. Sus ingresos no se inventan: quedan en cero
   // y el aviso lo dice, para que el número empuje a terminar los enlaces y no

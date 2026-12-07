@@ -18,6 +18,11 @@ export type DirectoryRow = {
   name: string;
   /** El ID del producto en Dropi. Ver integrations/sku-dropi.ts. */
   sku: string | null;
+  /**
+   * Los otros nombres con que el equipo llama al producto en las campañas
+   * («COMBO LIBRO» para Make Up Book). Emilia buscó «libro» el 7-dic y no salía.
+   */
+  alias: string[];
   folder: string | null;
   /**
    * Precio, costo, margen, objetivo, gasto y CPA solo llegan cuando quien mira
@@ -104,6 +109,7 @@ async function getDirectorySinMemoria(
         code: true,
         name: true,
         sku: true,
+        aliasCampanas: true,
         archived: true,
         salePrice: true,
         unitCost: true,
@@ -195,6 +201,7 @@ async function getDirectorySinMemoria(
       code: p.code,
       name: p.name,
       sku: p.sku,
+      alias: p.aliasCampanas,
       folder: p.folder?.name ?? null,
       // EL CPA LO VE TODO EL EQUIPO. Lo que no ve quien no tiene el permiso
       // de finanzas es la plata de la empresa: precio, costo, margen y gasto.

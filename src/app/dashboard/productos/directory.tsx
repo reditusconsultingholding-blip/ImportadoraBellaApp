@@ -19,6 +19,8 @@ export type DirectoryRow = {
   name: string;
   /** El ID del producto en Dropi, cuando está conectado. */
   sku: string | null;
+  /** Otros nombres del producto en las campañas: también se buscan. */
+  alias: string[];
   folder: string | null;
   // Estos seis solo llegan con el permiso de finanzas — ver getDirectory.
   salePrice?: number | null;
@@ -208,8 +210,9 @@ export default function ProductDirectory({
       if (estado && r.state !== estado) return false;
       if (palabras.length === 0) return true;
       // Se busca por nombre, por código y por SKU: los media buyers piensan
-      // en "134142" y Fabricio en el ID de Dropi, "177118".
-      const heno = plano(`${r.name} ${r.code} ${r.sku ?? ""}`);
+      // en "134142" y Fabricio en el ID de Dropi, "177118". Y por los alias de
+      // campaña: el equipo dice «combo libro» y la ficha se llama Make Up Book.
+      const heno = plano(`${r.name} ${r.code} ${r.sku ?? ""} ${(r.alias ?? []).join(" ")}`);
       return palabras.every((p) => heno.includes(p));
     });
 

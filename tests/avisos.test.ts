@@ -204,6 +204,17 @@ test("una cuenta apagada hace tiempo no es una alarma", () => {
   assert.equal(decidirCallada(6, null), false);
 });
 
+test("una cuenta chica que entrego su ultimo dia en cero dejo de gastar, no se cayo", () => {
+  // CP5 Bellav Corp, 7-dic: $33 y $16, el 5 entrego $0 y despues nada. Emilia
+  // la reconecto y el aviso seguia, porque no habia nada que reconectar.
+  assert.equal(decidirCallada(2, 3, true, 7), false);
+  assert.equal(decidirCallada(2, 3, false, 7), false);
+  // Una que venia gastando fuerte y cae a cero si se sigue mirando.
+  assert.equal(decidirCallada(6, 10, false, 437), true);
+  // Si el ultimo dia todavia tuvo gasto, el corte es de la conexion.
+  assert.equal(decidirCallada(3, 3, false, 7), true);
+});
+
 test("un dia de atraso no dispara la alarma", () => {
   // A las doce y cinco de la noche el dia en curso recien empieza: el ultimo
   // dato es el de ayer y esta todo bien. Si se comparara contra hoy, la

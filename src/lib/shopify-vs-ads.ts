@@ -69,6 +69,7 @@ export type ShopifyVsAds = {
     /** Gasto de cuentas «vende por WhatsApp», que no entra en la comparación. */
     gastoFueraWeb: number;
     cuentasFueraWeb: string[];
+    fueraDeProducto: number;
   };
 };
 
@@ -205,6 +206,22 @@ async function shopifyVsAdsSinMemoria(organizationId: string, desdeDia: Date, ha
     sumarEn(total, c);
   }
 
+  // LOS PEDIDOS DE TESTEO Y DE COMPLEMENTOS TAMBIÉN LLEGARON (7-dic). No son de
+  // un producto de la tabla, pero son pedidos reales de la tienda y las
+  // compras de las plataformas los incluyen. Sin ellos el total de noviembre
+  // daba 11.561 y el tablero de Emilia, 11.577: la diferencia eran 14 de
+  // testeo y 2 de solo complemento. Van al total y al día, no a un producto.
+  let fueraDeProducto = 0;
+  for (const d of deShopify) {
+    const n = d.testeo + d.upsell;
+    if (n === 0) continue;
+    fueraDeProducto += n;
+    const fecha = iso(d.fecha);
+    if (!porDia.has(fecha)) porDia.set(fecha, vacio());
+    porDia.get(fecha)!.shopify += n;
+    total.shopify += n;
+  }
+
   const info = new Map(catalogo.map((p) => [p.id, p]));
   const productos: FilaProductoCuadre[] = [...porProducto.entries()]
     .map(([id, a]) => {
@@ -240,6 +257,8 @@ async function shopifyVsAdsSinMemoria(organizationId: string, desdeDia: Date, ha
     avisos: {
       gastoFueraWeb: fueraWeb.reduce((t, f) => t + (Number(f.gasto) || 0), 0),
       cuentasFueraWeb: fueraWeb.filter((f) => Number(f.gasto) > 0).map((f) => f.name),
+      /** Pedidos de testeo o de solo complemento: en el total, no en un producto. */
+      fueraDeProducto,
     },
   };
 }
