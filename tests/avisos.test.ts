@@ -215,6 +215,18 @@ test("una cuenta chica que entrego su ultimo dia en cero dejo de gastar, no se c
   assert.equal(decidirCallada(3, 3, false, 7), true);
 });
 
+test("una cuenta chica que gastaba a saltos se fue apagando, no se cayo", () => {
+  // CP1 Top Ventas, 14-dic: $21, $2, dos dias nada, $15, $6 y callo. Windsor
+  // no mando el dia en cero, pero los huecos previos dicen que se apagaba.
+  assert.equal(decidirCallada(2, 2, true, 24, 5), false);
+  assert.equal(decidirCallada(2, 2, false, 24, 5), false);
+  // La misma cuenta chica entregando todos los dias y cortando de golpe: conexion.
+  assert.equal(decidirCallada(3, 3, false, 24, 7), true);
+  assert.equal(decidirCallada(3, 3, false, 24, 6), true);
+  // Una grande a saltos se sigue mirando.
+  assert.equal(decidirCallada(3, 3, false, 120, 4), true);
+});
+
 test("un dia de atraso no dispara la alarma", () => {
   // A las doce y cinco de la noche el dia en curso recien empieza: el ultimo
   // dato es el de ayer y esta todo bien. Si se comparara contra hoy, la

@@ -4,7 +4,7 @@
 **Producción:** https://jarvisecom.com
 **Repositorio:** https://github.com/reditusconsultingholding-blip/ImportadoraBellaApp (rama `main` = producción)
 **Desarrollado por:** Reditus Consulting
-**Última revisión:** 19 de septiembre de 2026
+**Última revisión:** 19 de septiembre de 2026 (nombres de Railway y pruebas actualizados el 14 de diciembre). **Para la entrega al equipo de Importadora Bella, empezar por `docs/ENTREGA.md`.**
 
 Otros documentos de la carpeta `docs/`:
 
@@ -105,7 +105,7 @@ Todas las cuentas que hacen falta para operar el sistema. **Los valores secretos
 | # | Servicio | Qué se administra ahí | Cuenta / proyecto | Variables en Railway | Estado |
 |---|---|---|---|---|---|
 | 1 | **GitHub** | Código fuente | Org `reditusconsultingholding-blip`, repo `ImportadoraBellaApp` | — | ✅ |
-| 2 | **Railway** | Hosting, variables de entorno, logs, crons | Proyecto `importadora-bella-jarvis`, servicio `jarvis` (+ `cron-sync`, `cron-reporte-diario`) | Todas | ✅ |
+| 2 | **Railway** | Hosting, variables de entorno, logs, crons | Proyecto `charismatic-wisdom`, servicio `ImportadoraBellaApp` (+ `cron-sync`, `cron-reporte-diario`) | Todas | ✅ |
 | 3 | **Supabase** | Base de datos, backups, SQL | Org "Jarvis - Importadora Bella", proyecto `pqlchgdwvjuyuknyexpe` (us-east-1) · **plan Free** | `DATABASE_URL` | ✅ (ver backups en §4) |
 | 4 | **Name.com** | Dominios `jarvisecom.com` y `jarvisecom.world`, DNS | Cuenta de Reditus | — | ✅ Vence **2027-09-03** |
 | 5 | **Windsor.ai** | Conexión con las cuentas de Meta Ads y TikTok Ads | Cuenta de la empresa | `WINDSOR_API_KEY` | ⚠️ Faltan 5 cuentas de TikTok |
@@ -163,7 +163,7 @@ npm run dev            # http://localhost:3000
 | `npm run dev` | Servidor de desarrollo (Turbopack). |
 | `npm run build` | Compilación de producción: typecheck incluido. Correrlo antes de cada push. |
 | `npm run lint` | ESLint. |
-| `npm test` | 30 pruebas de regresión (`tests/`): fórmulas del control, calculadora, atribución, estados de contenido, seguridad. |
+| `npm test` | 224 pruebas de regresión (`tests/`): fórmulas del control, calculadora, atribución, estados de contenido, seguridad. |
 | `npx prisma generate` | Regenera el cliente tras cambiar `schema.prisma`. |
 
 ### 3.3 Cambios de esquema (migraciones)
@@ -185,7 +185,7 @@ npm run dev            # http://localhost:3000
 
 - **Push a `main` = despliegue.** Railway compila y reemplaza el servicio en 2 a 4 minutos.
 - Verificar con `https://jarvisecom.com/api/health`: `uptimeSeconds` vuelve a cero cuando entra la versión nueva, y `datosFrescos: true` indica que las sincronizaciones andan.
-- Los logs están en Railway → servicio `jarvis` → Logs. Los errores no atrapados salen como una línea JSON con `"nivel":"error"` y un `digest`, que es el mismo código que ve el usuario en la pantalla de error.
+- Los logs están en Railway → servicio `ImportadoraBellaApp` → Logs. Los errores no atrapados salen como una línea JSON con `"nivel":"error"` y un `digest`, que es el mismo código que ve el usuario en la pantalla de error.
 
 ### 3.5 Flujo de datos: de la venta a la pantalla
 
@@ -330,7 +330,7 @@ src/
 
 | Pieza | Proveedor | Detalle | Plan |
 |---|---|---|---|
-| Frontend + backend (Next.js) | **Railway** | Proyecto `importadora-bella-jarvis`, servicio `jarvis`, edge de Miami. Health check `/api/health`, reinicio automático. URL interna: `jarvis-production-0120.up.railway.app` | Verificar en el panel de Railway |
+| Frontend + backend (Next.js) | **Railway** | Proyecto `charismatic-wisdom`, servicio `ImportadoraBellaApp`, edge de Miami. Health check `/api/health`, reinicio automático. URL interna: `jarvis-production-0120.up.railway.app` | Verificar en el panel de Railway |
 | Crons de respaldo | **Railway** | `cron-sync` (cada 15 min) y `cron-reporte-diario` (05:00 UTC) | Mismo proyecto |
 | Base de datos | **Supabase** | Postgres 17, `us-east-1`, pooler de transacciones. 130 MB usados (septiembre de 2026). | **Free** (500 MB, sin backups automáticos) |
 | Archivos (videos, imágenes) | **Google Drive** del equipo | Jarvis solo guarda los links | — |
@@ -342,7 +342,7 @@ src/
 
 | Dominio | Registrador | DNS | Apunta a | Vence |
 |---|---|---|---|---|
-| `jarvisecom.com` | **Name.com** | Name.com (`ns1kpv/ns2cvx/ns3gnv/ns4fpy.name.com`) | Railway (dominio personalizado del servicio `jarvis`) | 2027-09-03 |
+| `jarvisecom.com` | **Name.com** | Name.com (`ns1kpv/ns2cvx/ns3gnv/ns4fpy.name.com`) | Railway (dominio personalizado del servicio `ImportadoraBellaApp`) | 2027-09-03 |
 | `jarvisecom.world` | **Name.com** | Name.com | Estacionado en Name.com (sin uso). Pensado como dominio de envío de correo. | Verificar en Name.com |
 
 No hay Cloudflare, Vercel, GoDaddy ni AWS en el camino. El certificado HTTPS lo emite y renueva Railway.

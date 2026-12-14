@@ -1,5 +1,6 @@
 import { db } from "@/lib/db";
 import { memorizar } from "@/lib/memoria";
+import { pedidosRealesPorDia, type PedidosDelDia } from "@/lib/pedidos-reales";
 
 // "Campañas del año": el tablero que el dueño armó en Looker Studio, dentro
 // de la app.
@@ -43,13 +44,61 @@ export type FilaRango = {
   ingreso: number;
 };
 
+/**
+ * Pedidos REALES de la tienda (Shopify), para el CPA real.
+ *
+ * Emilia pidió ver el CPA de plataforma (gasto ÷ compras que reporta Meta o
+ * TikTok) junto al CPA real (gasto ÷ pedidos que entraron a la tienda). Los
+ * pedidos de Shopify no saben de qué plataforma ni de qué cuenta vinieron, así
+ * que solo se reparten por producto. `productoId` null junta lo que no es de un
+ * producto del catálogo: sin enlazar, testeo y complementos. Se cuentan en el
+ * total igual que en el Cuadre del Panel, para que los dos CPA reales coincidan.
+ */
+export type PedidosReales = {
+  productoId: string | null;
+  pedidos: number;
+};
+
+export type PedidosRealesMes = PedidosReales & { mes: string };
+
+function aplanar(dias: PedidosDelDia[]): PedidosRealesMes[] {
+  const m = new Map<string, PedidosRealesMes>();
+  const sumar = (mes: string, productoId: string | null, n: number) => {
+    if (!n) return;
+    const k = `${mes}|${productoId ?? ""}`;
+    const f = m.get(k) ?? { mes, productoId, pedidos: 0 };
+    f.pedidos += n;
+    m.set(k, f);
+  };
+  for (const d of dias) {
+    const mes = d.fecha.toISOString().slice(0, 7);
+    for (const [id, n] of d.porProducto) sumar(mes, id, n);
+    sumar(mes, null, d.sinAsignar + d.testeo + d.upsell);
+  }
+  return [...m.values()];
+}
+
+/** De un día de Ecuador (marca de medianoche UTC) al instante en que empieza. */
+const HORAS_ECUADOR = 5 * 3600_000;
+const inicioDeDia = (d: Date) =>
+  new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) + HORAS_ECUADOR);
+
 export type CampanasDelAno = {
   anio: number;
+  /** Pedidos reales de Shopify por mes y producto, del año. */
+  pedidosMes: PedidosRealesMes[];
+  /** Pedidos reales de Shopify por producto, del rango elegido arriba. */
+  pedidosRango: PedidosReales[];
   /** El rango elegido arriba, para la tabla de CPA por producto. */
   filasRango: FilaRango[];
   aniosDisponibles: number[];
   filas: FilaCampanas[];
-  cuentas: { id: string; nombre: string; plataforma: "META" | "TIKTOK"; centro: string }[];
+  /**
+   * `fueraWeb`: la cuenta vende por WhatsApp u otro canal, no por la tienda. Su
+   * gasto no entra al CPA real (no trae pedidos de Shopify), igual que en el
+   * Cuadre del Panel.
+   */
+  cuentas: { id: string; nombre: string; plataforma: "META" | "TIKTOK"; centro: string; fueraWeb: boolean }[];
   productos: { id: string; codigo: string; nombre: string }[];
 };
 
@@ -77,7 +126,7 @@ async function campanasDelAnoSinMemoria(
   const desde = new Date(Date.UTC(anio, 0, 1));
   const hasta = new Date(Date.UTC(anio + 1, 0, 1));
 
-  const [filas, filasRango, cuentas, anios] = await Promise.all([
+  const [filas, filasRango, cuentas, anios, diasAnio, diasRango] = await Promise.all([
     db.$queryRaw<
       { mes: string; plataforma: "META" | "TIKTOK"; cuentaId: string; productoId: string | null; gasto: number; conversiones: number; ingreso: number }[]
     >`
@@ -115,7 +164,7 @@ async function campanasDelAnoSinMemoria(
       HAVING sum(m.spend) > 0 OR sum(m.purchases) > 0`,
     db.adAccount.findMany({
       where: { organizationId },
-      select: { id: true, name: true, platform: true },
+      select: { id: true, name: true, platform: true, ventaFueraWebAt: true },
     }),
     db.$queryRaw<{ anio: number }[]>`
       SELECT DISTINCT extract(year from m."capturedAt")::int AS anio
@@ -124,7 +173,25 @@ async function campanasDelAnoSinMemoria(
         JOIN "AdAccount" a ON a.id = c."adAccountId"
        WHERE a."organizationId" = ${organizationId}
        ORDER BY 1 DESC`,
+    pedidosRealesPorDia(
+      organizationId,
+      new Date(desde.getTime() + HORAS_ECUADOR),
+      new Date(hasta.getTime() + HORAS_ECUADOR),
+    ),
+    pedidosRealesPorDia(
+      organizationId,
+      inicioDeDia(rango.desde),
+      new Date(inicioDeDia(rango.hasta).getTime() + 24 * 3600_000),
+    ),
   ]);
+
+  const pedidosRango = new Map<string, PedidosReales>();
+  for (const f of aplanar(diasRango)) {
+    const k = f.productoId ?? "";
+    const r = pedidosRango.get(k) ?? { productoId: f.productoId, pedidos: 0 };
+    r.pedidos += f.pedidos;
+    pedidosRango.set(k, r);
+  }
 
   const idsProducto = [...new Set(filas.map((f) => f.productoId).filter((x): x is string => Boolean(x)))];
   const productos = idsProducto.length
@@ -136,11 +203,14 @@ async function campanasDelAnoSinMemoria(
     aniosDisponibles: anios.map((a) => a.anio),
     filas,
     filasRango,
+    pedidosMes: aplanar(diasAnio),
+    pedidosRango: [...pedidosRango.values()],
     cuentas: cuentas.map((c) => ({
       id: c.id,
       nombre: c.name.trim(),
       plataforma: c.platform as "META" | "TIKTOK",
       centro: centroDe(c.name.trim(), c.platform),
+      fueraWeb: c.ventaFueraWebAt != null,
     })),
     productos: productos.map((p) => ({ id: p.id, codigo: p.code, nombre: p.name })).sort((a, b) => a.nombre.localeCompare(b.nombre, "es")),
   };

@@ -111,7 +111,7 @@ escrito contra los endpoints reales de Meta y TikTok, solo falta el token.
 
 Live: **https://jarvis-production-0120.up.railway.app**
 
-Corre en Railway (proyecto `importadora-bella-jarvis`, servicio `jarvis`),
+Corre en Railway (proyecto `charismatic-wisdom`, servicio `ImportadoraBellaApp`),
 desplegando desde `main` de este repo, con health check contra `/api/health`
 y reinicio automático ante fallo. La base es el Postgres de **Supabase**
 (proyecto "Jarvis"), vía el **pooler de transacciones** — la conexión directa

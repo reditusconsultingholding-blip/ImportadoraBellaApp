@@ -33,11 +33,17 @@ const usd2 = (n: number | null) =>
 const num = (n: number) => n.toLocaleString("es-EC");
 const miles = (n: number) => (n >= 1000 ? `${(n / 1000).toLocaleString("es-EC", { maximumFractionDigits: 0 })} mil` : num(n));
 
-type Suma = { gasto: number; conversiones: number };
+/** `gastoWeb`: el gasto sin las cuentas que venden fuera de la tienda; es el del CPA real. */
+type Suma = { gasto: number; conversiones: number; gastoWeb: number };
 const cpa = (s: Suma) => (s.conversiones > 0 ? s.gasto / s.conversiones : null);
 
 const GASTO = "var(--chart-1)";
 const CPA_COLOR = "var(--chart-3)";
+// El CPA real (contra los pedidos de la tienda) va en verde, el de plataforma
+// en naranja: así se leen las dos líneas sin mirar la leyenda.
+const CPA_REAL_COLOR = "var(--chart-1)";
+const cpaReal = (gasto: number, pedidos: number | null) =>
+  pedidos != null && pedidos > 0 ? gasto / pedidos : null;
 
 // Meta y TikTok salían del MISMO color en el gráfico que las compara, así que
 // la comparación no se leía: "el moradito qué es", preguntó Fabricio. Ahora
@@ -123,7 +129,7 @@ export default function CampanasAno({
   const [producto, setProducto] = useState("");
   const [desdeMes, setDesdeMes] = useState("");
   const [hastaMes, setHastaMes] = useState("");
-  const [ordenProducto, setOrdenProducto] = useState<"gasto" | "conversiones" | "cpa">("gasto");
+  const [ordenProducto, setOrdenProducto] = useState<"gasto" | "conversiones" | "cpa" | "pedidos" | "cpaReal">("gasto");
 
   useEffect(() => {
     let vivo = true;
@@ -186,6 +192,38 @@ export default function CampanasAno({
     [datos, plataforma, centro, producto, cuentaDe],
   );
 
+  // Los pedidos de Shopify no dicen de qué plataforma ni de qué cuenta
+  // vinieron: con esos filtros puestos el CPA real no se puede calcular y se
+  // muestra "—" con la razón, en vez de un número que mezcle cosas.
+  const filtroDeCanal = Boolean(plataforma || centro);
+
+  /** Pedidos reales del rango: los del producto elegido, o todos los de la tienda. */
+  const pedidosDelRango = useMemo(() => {
+    if (!datos || filtroDeCanal) return null;
+    return (datos.pedidosRango ?? [])
+      .filter((p) => !producto || p.productoId === producto)
+      .reduce((s, p) => s + p.pedidos, 0);
+  }, [datos, filtroDeCanal, producto]);
+
+  /** Pedidos reales por mes, con los filtros de producto y meses. */
+  const pedidosPorMes = useMemo(() => {
+    const m = new Map<string, number>();
+    if (!datos || filtroDeCanal) return m;
+    for (const p of datos.pedidosMes ?? []) {
+      if (producto && p.productoId !== producto) continue;
+      if (desdeMes && p.mes < desdeMes) continue;
+      if (hastaMes && p.mes > hastaMes) continue;
+      m.set(p.mes, (m.get(p.mes) ?? 0) + p.pedidos);
+    }
+    return m;
+  }, [datos, filtroDeCanal, producto, desdeMes, hastaMes]);
+
+  /** Pedidos reales del rango por producto, para la tabla de abajo. */
+  const pedidosPorProducto = useMemo(
+    () => new Map((datos?.pedidosRango ?? []).filter((p) => p.productoId).map((p) => [p.productoId as string, p.pedidos])),
+    [datos],
+  );
+
   // LOS KPI's SON DEL RANGO, NO DEL AÑO.
   //
   // Mostraban el año entero con el selector de arriba diciendo otra cosa:
@@ -194,10 +232,14 @@ export default function CampanasAno({
   const total = useMemo(
     () =>
       delRango.reduce(
-        (s, f) => ({ gasto: s.gasto + f.gasto, conversiones: s.conversiones + f.conversiones }),
-        { gasto: 0, conversiones: 0 },
+        (s, f) => ({
+          gasto: s.gasto + f.gasto,
+          conversiones: s.conversiones + f.conversiones,
+          gastoWeb: s.gastoWeb + (cuentaDe.get(f.cuentaId)?.fueraWeb ? 0 : f.gasto),
+        }),
+        { gasto: 0, conversiones: 0, gastoWeb: 0 },
       ),
-    [delRango],
+    [delRango, cuentaDe],
   );
 
   /**
@@ -217,33 +259,42 @@ export default function CampanasAno({
   const totalDeLosMeses = useMemo(
     () =>
       filas.reduce(
-        (s, f) => ({ gasto: s.gasto + f.gasto, conversiones: s.conversiones + f.conversiones }),
-        { gasto: 0, conversiones: 0 },
+        (s, f) => ({
+          gasto: s.gasto + f.gasto,
+          conversiones: s.conversiones + f.conversiones,
+          gastoWeb: s.gastoWeb + (cuentaDe.get(f.cuentaId)?.fueraWeb ? 0 : f.gasto),
+        }),
+        { gasto: 0, conversiones: 0, gastoWeb: 0 },
       ),
-    [filas],
+    [filas, cuentaDe],
   );
 
   const porMes = useMemo(() => {
     const m = new Map<string, Suma>();
     for (const f of filas) {
-      const s = m.get(f.mes) ?? { gasto: 0, conversiones: 0 };
+      const s = m.get(f.mes) ?? { gasto: 0, conversiones: 0, gastoWeb: 0 };
       s.gasto += f.gasto;
       s.conversiones += f.conversiones;
+      if (!cuentaDe.get(f.cuentaId)?.fueraWeb) s.gastoWeb += f.gasto;
       m.set(f.mes, s);
     }
     return [...m.entries()]
       .sort((a, b) => a[0].localeCompare(b[0]))
-      .map(([mes, s]) => ({ mes, etiqueta: etiquetaMes(mes), ...s, cpa: cpa(s) }));
-  }, [filas]);
+      .map(([mes, s]) => {
+        const pedidos = filtroDeCanal ? null : (pedidosPorMes.get(mes) ?? 0);
+        return { mes, etiqueta: etiquetaMes(mes), ...s, cpa: cpa(s), pedidos, cpaReal: cpaReal(s.gastoWeb, pedidos) };
+      });
+  }, [filas, filtroDeCanal, pedidosPorMes, cuentaDe]);
 
   // También del rango. Y sin el año pegado al nombre: decía "Meta Ads 2026"
   // mientras el selector marcaba "mes pasado", que son dos cosas distintas.
   const porPlataforma = useMemo(() => {
     const m = new Map<string, Suma>();
     for (const f of delRango) {
-      const s = m.get(f.plataforma) ?? { gasto: 0, conversiones: 0 };
+      const s = m.get(f.plataforma) ?? { gasto: 0, conversiones: 0, gastoWeb: 0 };
       s.gasto += f.gasto;
       s.conversiones += f.conversiones;
+      if (!cuentaDe.get(f.cuentaId)?.fueraWeb) s.gastoWeb += f.gasto;
       m.set(f.plataforma, s);
     }
     return (["META", "TIKTOK"] as const)
@@ -252,7 +303,7 @@ export default function CampanasAno({
         const s = m.get(p)!;
         return { nombre: p === "META" ? "Meta Ads" : "TikTok", ...s, cpa: cpa(s) };
       });
-  }, [delRango]);
+  }, [delRango, cuentaDe]);
 
   // OJO: esta tabla NO sale de `filas` como el resto del tablero.
   //
@@ -269,30 +320,39 @@ export default function CampanasAno({
     const m = new Map<string, Suma>();
     for (const f of delRango) {
       const k = f.productoId ?? "__sin__";
-      const s = m.get(k) ?? { gasto: 0, conversiones: 0 };
+      const s = m.get(k) ?? { gasto: 0, conversiones: 0, gastoWeb: 0 };
       s.gasto += f.gasto;
       s.conversiones += f.conversiones;
+      if (!cuentaDe.get(f.cuentaId)?.fueraWeb) s.gastoWeb += f.gasto;
       m.set(k, s);
     }
     return [...m.entries()]
       .map(([id, s]) => {
         const p = productoDe.get(id);
+        // Las campañas sin producto no tienen pedidos propios en la tienda.
+        const pedidos = filtroDeCanal || id === "__sin__" ? null : (pedidosPorProducto.get(id) ?? 0);
         return {
           id,
           codigo: p?.codigo ?? "—",
           nombre: p?.nombre ?? "Campañas sin producto asignado",
           ...s,
           cpa: cpa(s),
+          pedidos,
+          cpaReal: cpaReal(s.gastoWeb, pedidos),
         };
       })
       .sort((a, b) =>
         ordenProducto === "cpa"
           ? (a.cpa ?? Infinity) - (b.cpa ?? Infinity)
-          : ordenProducto === "conversiones"
-            ? b.conversiones - a.conversiones
-            : b.gasto - a.gasto,
+          : ordenProducto === "cpaReal"
+            ? (a.cpaReal ?? Infinity) - (b.cpaReal ?? Infinity)
+            : ordenProducto === "pedidos"
+              ? (b.pedidos ?? -1) - (a.pedidos ?? -1)
+              : ordenProducto === "conversiones"
+                ? b.conversiones - a.conversiones
+                : b.gasto - a.gasto,
       );
-  }, [delRango, productoDe, ordenProducto]);
+  }, [delRango, productoDe, ordenProducto, filtroDeCanal, pedidosPorProducto, cuentaDe]);
 
   if (error) return <p className="rounded border border-critical bg-critical-bg px-4 py-3 text-sm text-critical">{error}</p>;
   // Esta pantalla cruza año y medio de campañas en el navegador y tarda
@@ -307,6 +367,8 @@ export default function CampanasAno({
     );
 
   const hayFiltro = Boolean(plataforma || centro || producto || desdeMes || hastaMes);
+  const totalPedidosMeses = filtroDeCanal ? null : [...pedidosPorMes.values()].reduce((a, b) => a + b, 0);
+  const sinCpaReal = "con filtro de plataforma o centro: Shopify no sabe de dónde vino cada pedido";
   const eje = { fontSize: 10, fill: "var(--muted)" };
 
   return (
@@ -390,12 +452,27 @@ export default function CampanasAno({
           <p className="-mt-1 mb-2.5 text-[11px] text-muted">{periodo}</p>
           <div className="grid grid-cols-2 gap-3">
             <Kpi label="Gasto total" valor={usd0(total.gasto)} />
-            <Kpi label="CPA real (costo por conv.)" valor={usd2(cpa(total))} />
-            <Kpi label="Conversiones totales" valor={num(total.conversiones)} nota="las que reportan Meta y TikTok" />
+            <Kpi
+              label="Lo que se atribuyen las plataformas"
+              valor={pedidosDelRango ? `${Math.round((100 * total.conversiones) / pedidosDelRango)} %` : "—"}
+              nota={pedidosDelRango ? "conversiones ÷ pedidos de la tienda" : undefined}
+            />
+            <Kpi label="CPA de plataforma" valor={usd2(cpa(total))} nota="gasto ÷ conversiones de Meta y TikTok" />
+            <Kpi
+              label="CPA real"
+              valor={usd2(cpaReal(total.gastoWeb, pedidosDelRango))}
+              nota={filtroDeCanal ? sinCpaReal : "gasto de las cuentas de la tienda ÷ sus pedidos"}
+            />
+            <Kpi label="Conversiones de plataforma" valor={num(total.conversiones)} nota="las que reportan Meta y TikTok" />
+            <Kpi
+              label="Pedidos en la tienda"
+              valor={pedidosDelRango == null ? "—" : num(pedidosDelRango)}
+              nota={pedidosDelRango == null ? sinCpaReal : "Shopify, mismo conteo que el Cuadre del Panel"}
+            />
           </div>
         </Caja>
 
-        <Caja titulo="CPA real (costo por conv.) a lo largo del tiempo">
+        <Caja titulo="CPA de plataforma y CPA real a lo largo del tiempo">
           <div className="h-[210px]">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={porMes} margin={{ top: 18, right: 18, left: -12, bottom: 0 }}>
@@ -403,18 +480,28 @@ export default function CampanasAno({
                 <XAxis dataKey="etiqueta" tick={eje} axisLine={{ stroke: "var(--border)" }} tickLine={false} />
                 <YAxis tick={eje} axisLine={false} tickLine={false} domain={[0, "auto"]} />
                 <Tooltip
-                  formatter={(v) => [usd2(Number(v)), "CPA"]}
+                  formatter={(v, n) => [usd2(Number(v)), n]}
                   contentStyle={CAJA_TOOLTIP}
                   itemStyle={TEXTO_TOOLTIP}
                   labelStyle={ETIQUETA_TOOLTIP}
                   cursor={REALCE}
                 />
-                <Line type="monotone" dataKey="cpa" stroke={CPA_COLOR} strokeWidth={2} dot={{ r: 3 }} isAnimationActive={false}>
+                <Legend wrapperStyle={{ fontSize: 11 }} />
+                <Line type="monotone" dataKey="cpa" name="CPA de plataforma" stroke={CPA_COLOR} strokeWidth={2} dot={{ r: 3 }} isAnimationActive={false}>
                   <LabelList dataKey="cpa" position="top" formatter={(v: unknown) => usd2(Number(v))} style={{ fontSize: 10, fill: "var(--muted)" }} />
                 </Line>
+                {!filtroDeCanal && (
+                  <Line type="monotone" dataKey="cpaReal" name="CPA real" stroke={CPA_REAL_COLOR} strokeWidth={2} dot={{ r: 3 }} isAnimationActive={false}>
+                    <LabelList dataKey="cpaReal" position="bottom" formatter={(v: unknown) => usd2(Number(v))} style={{ fontSize: 10, fill: "var(--muted)" }} />
+                  </Line>
+                )}
               </LineChart>
             </ResponsiveContainer>
           </div>
+          <p className="mt-1 text-[10px] text-muted">
+            CPA de plataforma = gasto ÷ compras que reportan Meta y TikTok. CPA real = gasto ÷ pedidos que entraron a la
+            tienda.{filtroDeCanal ? " El CPA real no se dibuja con filtro de plataforma o centro." : ""}
+          </p>
         </Caja>
       </div>
 
@@ -533,7 +620,9 @@ export default function CampanasAno({
         </Caja>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2">
+      {/* Con el CPA de plataforma y el real, cada tabla tiene seis columnas: lado
+          a lado solo caben en pantallas muy anchas. */}
+      <div className="grid gap-4 2xl:grid-cols-2">
         <Caja titulo="Gasto total de todas las plataformas">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -541,24 +630,30 @@ export default function CampanasAno({
                 <tr className="bg-accent/90 text-left text-[11px] font-semibold text-white [&>th]:text-white">
                   <th className="px-3 py-2">Año y mes</th>
                   <th className="px-3 py-2 text-right">Conversiones</th>
+                  <th className="px-3 py-2 text-right">Pedidos tienda</th>
                   <th className="px-3 py-2 text-right">Gasto total</th>
+                  <th className="px-3 py-2 text-right">CPA plataforma</th>
                   <th className="px-3 py-2 text-right">CPA real</th>
                 </tr>
               </thead>
               <tbody>
                 {porMes.map((m, i) => (
                   <tr key={m.mes} className={i % 2 ? "bg-surface-2/40" : ""}>
-                    <td className="px-3 py-1.5 text-foreground">{m.etiqueta}</td>
+                    <td className="whitespace-nowrap px-3 py-1.5 text-foreground">{m.etiqueta}</td>
                     <td className="px-3 py-1.5 text-right tabular-nums">{num(m.conversiones)}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums">{m.pedidos == null ? "—" : num(m.pedidos)}</td>
                     <td className="px-3 py-1.5 text-right tabular-nums">{usd2(m.gasto)}</td>
                     <td className="px-3 py-1.5 text-right tabular-nums">{usd2(m.cpa)}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums">{usd2(m.cpaReal)}</td>
                   </tr>
                 ))}
                 <tr className="border-t border-border font-semibold">
                   <td className="px-3 py-1.5">Total</td>
                   <td className="px-3 py-1.5 text-right tabular-nums">{num(totalDeLosMeses.conversiones)}</td>
+                  <td className="px-3 py-1.5 text-right tabular-nums">{totalPedidosMeses == null ? "—" : num(totalPedidosMeses)}</td>
                   <td className="px-3 py-1.5 text-right tabular-nums">{usd2(totalDeLosMeses.gasto)}</td>
                   <td className="px-3 py-1.5 text-right tabular-nums">{usd2(cpa(totalDeLosMeses))}</td>
+                  <td className="px-3 py-1.5 text-right tabular-nums">{usd2(cpaReal(totalDeLosMeses.gastoWeb, totalPedidosMeses))}</td>
                 </tr>
               </tbody>
             </table>
@@ -575,14 +670,16 @@ export default function CampanasAno({
                   {(
                     [
                       ["conversiones", "Conversiones"],
+                      ["pedidos", "Pedidos tienda"],
                       ["gasto", "Gasto total"],
-                      ["cpa", "CPA real"],
+                      ["cpa", "CPA plataforma"],
+                      ["cpaReal", "CPA real"],
                     ] as const
                   ).map(([id, texto]) => (
                     <th key={id} className="px-3 py-2 text-right">
                       <button type="button" onClick={() => setOrdenProducto(id)} className="font-semibold hover:underline">
                         {texto}
-                        {ordenProducto === id ? (id === "cpa" ? " ▲" : " ▼") : ""}
+                        {ordenProducto === id ? (id === "cpa" || id === "cpaReal" ? " ▲" : " ▼") : ""}
                       </button>
                     </th>
                   ))}
@@ -596,8 +693,10 @@ export default function CampanasAno({
                       {p.nombre}
                     </td>
                     <td className="px-3 py-1.5 text-right tabular-nums">{num(p.conversiones)}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums">{p.pedidos == null ? "—" : num(p.pedidos)}</td>
                     <td className="px-3 py-1.5 text-right tabular-nums">{usd0(p.gasto)}</td>
                     <td className="px-3 py-1.5 text-right tabular-nums">{usd2(p.cpa)}</td>
+                    <td className="px-3 py-1.5 text-right tabular-nums">{usd2(p.cpaReal)}</td>
                   </tr>
                 ))}
               </tbody>
@@ -607,8 +706,11 @@ export default function CampanasAno({
       </div>
 
       <p className="text-[11px] leading-relaxed text-muted">
-        Conversiones = las compras que reportan Meta y TikTok, igual que en Looker Studio. El CPA contra las ventas reales
-        de la tienda está en el Panel y en Origen de las ventas. Los datos se actualizan cada 2 minutos desde Windsor.
+        Conversiones = las compras que reportan Meta y TikTok, igual que en Looker Studio; con ellas sale el CPA de plataforma.
+        Pedidos tienda = los pedidos que entraron a Shopify; con ellos sale el CPA real. Los totales cuentan también testeos
+        y complementos, igual que el Cuadre del Panel; por producto, solo los de ese producto. El gasto de las cuentas marcadas
+        como venta fuera de la web (WhatsApp) no entra al CPA real, porque esas ventas no pasan por la tienda. Los datos de las plataformas
+        se actualizan cada 2 minutos desde Windsor.
       </p>
     </div>
   );

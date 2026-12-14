@@ -43,6 +43,8 @@ const GASTO_MINIMO_7D = 50;
  * cero y después calló se lee como apagada, no como caída (ver decidirCallada).
  */
 const GASTO_DIARIO_RELEVANTE = 30;
+/** Los días anteriores al último dato que se miran para saber cómo venía la cuenta. */
+const DIAS_PREVIOS = 7;
 
 /**
  * La regla, sola y sin base de datos para poder probarla.
@@ -69,6 +71,7 @@ export function decidirCallada(
   diasSinGastar: number | null,
   yaEstabaCallada = false,
   gastoDiarioPrevio: number | null = null,
+  diasConDatosPrevios: number | null = null,
 ) {
   if (diasSinDatos === null) return false;
   if (diasSinDatos <= 1) return false; // volvieron los datos: la alarma se cierra
@@ -81,6 +84,20 @@ export function decidirCallada(
   if (
     diasSinGastar !== null &&
     diasSinGastar > diasSinDatos &&
+    gastoDiarioPrevio !== null &&
+    gastoDiarioPrevio < GASTO_DIARIO_RELEVANTE
+  ) {
+    return false;
+  }
+  // SE FUE APAGANDO, NO SE CAYÓ (14-dic). CP1 Top Ventas gastó $21, $2, dos
+  // días nada, $15, $6 y calló: Windsor no siempre manda el día en $0, así que
+  // la regla de arriba no la veía y quedó como «caída». Una conexión rota corta
+  // de golpe a una cuenta que entregaba todos los días; una cuenta que se está
+  // apagando entrega a saltos. Si en los siete días previos le faltaron dos o
+  // más, y además era chica, dejó de gastar.
+  if (
+    diasConDatosPrevios !== null &&
+    diasConDatosPrevios <= DIAS_PREVIOS - 2 &&
     gastoDiarioPrevio !== null &&
     gastoDiarioPrevio < GASTO_DIARIO_RELEVANTE
   ) {
@@ -173,6 +190,7 @@ type Fila = {
   gasto_7d: number | null;
   compras_7d: number | null;
   gasto_previo: number | null;
+  dias_previos: number | null;
   callada_desde: Date | null;
   apagada_at: Date | null;
   venta_fuera_web_at: Date | null;
@@ -210,14 +228,15 @@ export async function estadoDeLasCuentas(
        where a."organizationId" = ${organizationId}
        group by a.id, a.name, a.platform, a."externalId", a."calladaDesde", a."apagadaAt", a."ventaFueraWebAt"
     )
-    select cuentas.*, previo.gasto_previo
+    select cuentas.*, previo.gasto_previo, previo.dias_previos
       from cuentas
       -- Los siete días ANTERIORES al último, sin incluirlo: el día en que se
       -- corta suele entrar a medias —el 12 de octubre CP1 trajo una fracción
       -- de los $437 que iba gastando— y meterlo en el promedio hunde justo el
       -- número que se quiere usar para dimensionar lo que falta.
       left join lateral (
-        select coalesce(sum(m.spend), 0) as gasto_previo
+        select coalesce(sum(m.spend), 0) as gasto_previo,
+               count(distinct m."capturedAt")::int as dias_previos
           from "Campaign" c
           join "MetricSnapshot" m on m."campaignId" = c.id
          where c."adAccountId" = cuentas.id
@@ -239,7 +258,13 @@ export async function estadoDeLasCuentas(
     // La alarma que ya estaba abierta en la base no se vuelve a juzgar por la
     // ventana de diez días: solo la cierran los datos o una persona.
     const previo = Number(f.gasto_previo ?? 0);
-    const caida = decidirCallada(diasSinDatos, diasSinGastar, f.callada_desde != null, previo / 7);
+    const caida = decidirCallada(
+      diasSinDatos,
+      diasSinGastar,
+      f.callada_desde != null,
+      previo / DIAS_PREVIOS,
+      f.dias_previos == null ? null : Number(f.dias_previos),
+    );
     const gasto7d = Number(f.gasto_7d ?? 0);
     const compras7d = Number(f.compras_7d ?? 0);
 
